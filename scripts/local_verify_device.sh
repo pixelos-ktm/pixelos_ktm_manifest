@@ -45,7 +45,7 @@ printf "  %-30s = %s\n" "SELinux" "$(adb shell getenforce | tr -d '\r')"
 
 echo "--- [2/7] Kernel GKI uname -r, LSM (BBG) & /dev/ntsync ---"
 adb shell uname -a
-adb shell cat /sys/kernel/security/lsm
+adb shell "cat /sys/kernel/security/lsm 2>/dev/null || su -c 'cat /sys/kernel/security/lsm' 2>/dev/null || echo 'INFO: /sys/kernel/security/lsm requires root on user build'"
 adb shell ls -l /dev/ntsync 2>/dev/null || echo "WARN: /dev/ntsync not found"
 
 echo "--- [3/7] Fast-Charge Daemon (ufcsd), OPLUS Health HAL & Battery SOH ---"
