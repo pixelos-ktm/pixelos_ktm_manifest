@@ -48,9 +48,12 @@ adb shell uname -a
 adb shell cat /sys/kernel/security/lsm
 adb shell ls -l /dev/ntsync 2>/dev/null || echo "WARN: /dev/ntsync not found"
 
-echo "--- [3/7] Fast-Charge Daemon (ufcsd) & OPLUS fast_charge node ---"
-adb shell "ps -A | grep -E 'ufcsd|charger-V11|gauged'" || echo "WARN: charger daemon missing"
+echo "--- [3/7] Fast-Charge Daemon (ufcsd), OPLUS Health HAL & Battery SOH ---"
+adb shell "ps -A | grep -E 'ufcsd|charger-V11|gauged|health-service\.oplus'" || echo "WARN: charger/health daemon missing"
 adb shell "cat /sys/class/oplus_chg/battery/fast_charge 2>/dev/null" || echo "INFO: fast_charge node requires root or charger plugged"
+adb shell "cat /sys/class/oplus_chg/battery/battery_soh 2>/dev/null" | sed 's/^/  sysfs battery_soh = /' || true
+adb shell "dumpsys battery | grep -iE 'Max charging|charge counter|cycle count|capacity|health'" || true
+adb shell "su -c 'dumpsys android.hardware.health.IHealth/default | grep -oE \"batteryFullChargeUah: [0-9]+|batteryFullChargeDesignCapacityUah: [0-9]+|batteryStateOfHealth: [0-9]+\"' 2>/dev/null" || true
 
 echo "--- [4/7] IMS / Telephony Crash Check (calls regression) ---"
 adb shell "logcat -b crash -d | grep -iE 'org\.codeaurora\.ims|NoSuchMethodError' | tail -n 10" || true
