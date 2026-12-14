@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+# Cloud build bootstrap script for Ubuntu 24.04 LTS (AWS EC2 Spot) — PixelOS 17 (custom_ktm)
+# Usage:
+#   bash cloud_build_pixelos.sh [user|userdebug] [workspace_dir]
+set -euo pipefail
+
+VARIANT="${1:-user}"
+WORK_DIR="${2:-$HOME/pixelos}"
+KTM_MANIFEST_URL="${KTM_MANIFEST_URL:-https://raw.githubusercontent.com/pixelos-ktm/pixelos_ktm_manifest/seventeen/ktm.xml}"
+
+cleanup_secrets() {
+  echo "=== [Cleanup] Shredding staged signing/upload keys from RAM & source tree ==="
+  if [ -d "/dev/shm/pixelos-keys" ]; then
+    find /dev/shm/pixelos-keys -type f -exec shred -u {} + 2>/dev/null || rm -rf /dev/shm/pixelos-keys
+    rm -rf /dev/shm/pixelos-keys
+  fi
+  if [ -d "$WORK_DIR/vendor/lineage-priv/keys" ]; then
+    find "$WORK_DIR/vendor/lineage-priv/keys" -type f -exec shred -u {} + 2>/dev/null || rm -rf "$WORK_DIR/vendor/lineage-priv/keys"
+    rm -rf "$WORK_DIR/vendor/lineage-priv/keys"
+  fi
+  if [ -f "/dev/shm/sf_key" ]; then
+    shred -u /dev/shm/sf_key 2>/dev/null || rm -f /dev/shm/sf_key
+  fi
+}
+trap cleanup_secrets EXIT
+
+echo "=== [1/6] Mounting instance NVMe store (if present) ==="
+NVME_DEV=$(lsblk -dpno NAME,TYPE,MOUNTPOINT | awk '$2=="disk" && $3=="" && $1 ~ /nvme/ {print $1}' | while read -r d; do
+  if ! lsblk -no MOUNTPOINT "$d" | grep -q '/'; then
+    echo "$d"
+    break
+  fi
+done || true)
+
+if [ -n "${NVME_DEV:-}" ] && [ ! -d "$WORK_DIR/.repo" ]; then
+  echo "Found unmounted NVMe disk: $NVME_DEV -> formatting ext4 and mounting to $WORK_DIR"
+  sudo mkfs.ext4 -F -m 0 -O ^has_journal "$NVME_DEV"
+  sudo mkdir -p "$WORK_DIR"
+  sudo mount -o noatime,nodiratime "$NVME_DEV" "$WORK_DIR"
+  sudo chown -R "$(id -u):$(id -g)" "$WORK_DIR"
+else
+  mkdir -p "$WORK_DIR"
+fi
+
+df -h "$WORK_DIR"
+
+echo "=== [2/6] Installing Ubuntu 24.04 AOSP/PixelOS build dependencies ==="
+sudo apt-get update
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+  bc bison build-essential ccache curl flex g++-multilib gcc-multilib git git-lfs \
+  gnupg gperf imagemagick lib32ncurses-dev lib32readline-dev lib32z1-dev \
+  libelf-dev liblz4-tool libncurses6 libncurses-dev libsdl1.2-dev libssl-dev \
+  libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools tmux xsltproc \
+  zip zlib1g-dev python3 python-is-python3
+
+git lfs install
+mkdir -p "$HOME/bin"
+if [ ! -x "$HOME/bin/repo" ]; then
+  curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o "$HOME/bin/repo"
+  chmod a+x "$HOME/bin/repo"
+fi
+export PATH="$HOME/bin:$PATH"
+
+git config --global user.name "meanlint"
+git config --global user.email "meanlint@users.noreply.github.com"
+git config --global color.ui false
+
+echo "=== [3/6] Initializing PixelOS 17 manifest (with --git-lfs) ==="
+cd "$WORK_DIR"
+repo init -u https://github.com/PixelOS-AOSP/android_manifest.git -b seventeen --git-lfs --depth=1
+
+mkdir -p .repo/local_manifests
+curl -fsSL "$KTM_MANIFEST_URL" -o .repo/local_manifests/ktm.xml
+
+echo "=== [4/6] Syncing source tree (upstream PixelOS + GitLab Pixel GMS LFS + ktm) ==="
+# Cap concurrency to -j8 with retries to avoid AOSP HTTP 429 & GitLab LFS throttling
+repo sync -c --no-clone-bundle --no-tags --force-sync -j8 --retry-fetches=5
+
+echo "=== [5/6] Staging private signing keys (vendor/lineage-priv/keys/) & build env ==="
+if [ -d "/dev/shm/pixelos-keys" ]; then
+  for req in keys.mk Android.bp testkey.pk8 testkey.x509.pem releasekey.pk8 releasekey.x509.pem platform.pk8 platform.x509.pem; do
+    if [ ! -f "/dev/shm/pixelos-keys/$req" ]; then
+      echo "ERROR: Missing required signing file /dev/shm/pixelos-keys/$req (generate via scripts/gen_pixelos_keys.sh)" >&2
+      exit 1
+    fi
+  done
+
+  echo "Auditing X.509 Subject DNs in /dev/shm/pixelos-keys/..."
+  for cert in /dev/shm/pixelos-keys/*.x509.pem; do
+    SUBJ="$(openssl x509 -in "$cert" -noout -subject || true)"
+    if echo "$SUBJ" | grep -qiE 'android@android\.com|CN\s*=\s*Android(,|$)'; then
+      echo "ERROR: $cert uses AOSP default subject ($SUBJ) which breaks Play Integrity! Regenerate with gen_pixelos_keys.sh." >&2
+      exit 1
+    fi
+  done
+  echo "  releasekey Subject: $(openssl x509 -in /dev/shm/pixelos-keys/releasekey.x509.pem -noout -subject)"
+
+  rm -rf "$WORK_DIR/vendor/lineage-priv/keys"
+  mkdir -p "$WORK_DIR/vendor/lineage-priv/keys"
+  cp -a /dev/shm/pixelos-keys/* "$WORK_DIR/vendor/lineage-priv/keys/"
+  chmod 600 "$WORK_DIR/vendor/lineage-priv/keys/"*.pk8
+  # Generate avb_custom_key.bin if not pre-generated (avb.pk8 -> avb_custom_key.bin)
+  if [ -f "$WORK_DIR/vendor/lineage-priv/keys/avb.pk8" ] && [ ! -f "$WORK_DIR/vendor/lineage-priv/keys/avb_custom_key.bin" ] && [ -f "$WORK_DIR/external/avb/avbtool.py" ]; then
+    python3 "$WORK_DIR/external/avb/avbtool.py" extract_public_key \
+      --key "$WORK_DIR/vendor/lineage-priv/keys/avb.pk8" \
+      --output "$WORK_DIR/vendor/lineage-priv/keys/avb_custom_key.bin" || true
+  fi
+elif [ "$VARIANT" = "user" ]; then
+  echo "ERROR: user build requires private signing keys staged at /dev/shm/pixelos-keys/!" >&2
+  echo "Generate once on your secure machine via scripts/gen_pixelos_keys.sh and upload to /dev/shm/pixelos-keys/." >&2
+  exit 1
+else
+  echo "WARNING: /dev/shm/pixelos-keys not found; building $VARIANT with default test-keys."
+fi
+
+export USE_CCACHE=1
+export CCACHE_EXEC=/usr/bin/ccache
+export CCACHE_DIR="$WORK_DIR/.ccache"
+ccache -M 50G || true
+export BUILD_NUMBER="${BUILD_NUMBER:-$(date -u +%Y%m%d%H%M)}"
+export KBUILD_BUILD_USER="build-user"
+export KBUILD_BUILD_HOST="build-host"
+
+echo "=== [6/6] Starting build: custom_ktm-${VARIANT} (m pixelos) ==="
+set +u
+# shellcheck disable=SC1091
+source build/envsetup.sh
+breakfast ktm "$VARIANT"
+set -u
+
+m pixelos -j"$(nproc)" 2>&1 | tee "$WORK_DIR/build_${VARIANT}.log"
+
+OUT_DIR="$WORK_DIR/out/target/product/ktm"
+
+echo "=== Post-build Verification Gate ==="
+echo "--- [Check 1/5] Kernel .config & GKI release banner ---"
+KCFG="$OUT_DIR/obj/KERNEL_OBJ/.config"
+if [ -f "$KCFG" ]; then
+  grep -E '^(CONFIG_LOCALVERSION|CONFIG_KSU|CONFIG_KSU_SUSFS|CONFIG_BBG|CONFIG_NOMOUNT|CONFIG_NTSYNC|CONFIG_AMNEZIAWG|CONFIG_LSM)=' "$KCFG" || true
+fi
+if [ -f "$OUT_DIR/boot.img" ]; then
+  BANNER="$(strings "$OUT_DIR/boot.img" | grep -m1 '^Linux version ' || true)"
+  echo "boot.img banner: ${BANNER:-<not found uncompressed>}"
+fi
+
+echo "--- [Check 2/5] Partition fingerprint & release-keys consistency ---"
+SYS_FP="$(grep -m1 '^ro\.system\.build\.fingerprint=' "$OUT_DIR/system/build.prop" | cut -d= -f2- || true)"
+VND_FP="$(grep -m1 '^ro\.vendor\.build\.fingerprint=' "$OUT_DIR/vendor/build.prop" | cut -d= -f2- || true)"
+SYS_TAGS="$(grep -m1 '^ro\.system\.build\.tags=' "$OUT_DIR/system/build.prop" | cut -d= -f2- || true)"
+echo "  ro.system.build.fingerprint = $SYS_FP"
+echo "  ro.vendor.build.fingerprint = $VND_FP"
+echo "  ro.system.build.tags        = $SYS_TAGS"
+if [ -n "$SYS_FP" ] && [ -n "$VND_FP" ] && [ "$SYS_FP" != "$VND_FP" ]; then
+  echo "WARNING: system and vendor build fingerprints differ!" >&2
+fi
+
+echo "--- [Check 3/5] Stock ColorOS 16 ufcsd fast-charge daemon ---"
+ls -lh "$OUT_DIR/odm/bin/hw/ufcsd"
+
+echo "--- [Check 4/5] QTI IMS extension jar (calls fix verification) ---"
+ls -lh "$OUT_DIR/product/framework/ims-ext-common.jar"
+
+echo "--- [Check 5/5] Private signing key audit (check_keys.py) ---"
+if [ -d "$WORK_DIR/vendor/lineage-priv/keys" ] && [ -f "$WORK_DIR/lineage/scripts/lineage-priv-template/check_keys.py" ]; then
+  (cd "$WORK_DIR/vendor/lineage-priv/keys" && python3 "$WORK_DIR/lineage/scripts/lineage-priv-template/check_keys.py" "$OUT_DIR") || true
+fi
+
+echo "=== Build outputs ==="
+ls -lh "$OUT_DIR"/PixelOS_ktm-*.zip \
+       "$OUT_DIR"/{boot,init_boot,vendor_boot,dtbo,recovery}.img 2>/dev/null || true
+
+# Optional automatic OTA JSON generation & SourceForge FRS upload
+OTA_ZIP="$(find "$OUT_DIR" -maxdepth 1 -type f -name 'PixelOS_ktm-*.zip' -printf '%T@ %p\n' 2>/dev/null | sort -nr | head -n1 | cut -d' ' -f2- || true)"
+if [ -n "$OTA_ZIP" ] && [ -f "/dev/shm/sf_key" ]; then
+  echo "=== [OTA] Detected /dev/shm/sf_key — auto-publishing to SourceForge ==="
+  PUB_TMP="$WORK_DIR/.ota_scripts"
+  mkdir -p "$PUB_TMP"
+  BASE_URL="https://raw.githubusercontent.com/pixelos-ktm/pixelos_ktm_manifest/seventeen/scripts"
+  curl -fsSL "$BASE_URL/gen_ota_json.py" -o "$PUB_TMP/gen_ota_json.py"
+  curl -fsSL "$BASE_URL/publish_ota_sf.sh" -o "$PUB_TMP/publish_ota_sf.sh"
+  curl -fsSL "$BASE_URL/publish_bakasu_manager_sf.sh" -o "$PUB_TMP/publish_bakasu_manager_sf.sh"
+  chmod +x "$PUB_TMP/gen_ota_json.py" "$PUB_TMP/publish_ota_sf.sh" "$PUB_TMP/publish_bakasu_manager_sf.sh"
+  SF_USER="${SF_USER:-serwelia}" \
+  SF_PROJECT="${SF_PROJECT:-pixelos-ktm}" \
+  SF_KEY="/dev/shm/sf_key" \
+  OTA_OUT_DIR="$OUT_DIR/ota_meta" \
+    "$PUB_TMP/publish_ota_sf.sh" "$OTA_ZIP" --with-images --with-bakasu
+fi
