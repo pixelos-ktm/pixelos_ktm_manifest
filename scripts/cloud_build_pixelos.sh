@@ -179,10 +179,12 @@ if [ -n "$OTA_ZIP" ] && [ -f "/dev/shm/sf_key" ]; then
   curl -fsSL "$BASE_URL/gen_ota_json.py" -o "$PUB_TMP/gen_ota_json.py"
   curl -fsSL "$BASE_URL/publish_ota_sf.sh" -o "$PUB_TMP/publish_ota_sf.sh"
   curl -fsSL "$BASE_URL/publish_bakasu_manager_sf.sh" -o "$PUB_TMP/publish_bakasu_manager_sf.sh"
-  chmod +x "$PUB_TMP/gen_ota_json.py" "$PUB_TMP/publish_ota_sf.sh" "$PUB_TMP/publish_bakasu_manager_sf.sh"
+  curl -fsSL "$BASE_URL/publish_nomount_module_sf.sh" -o "$PUB_TMP/publish_nomount_module_sf.sh"
+  chmod +x "$PUB_TMP/gen_ota_json.py" "$PUB_TMP/publish_ota_sf.sh" \
+    "$PUB_TMP/publish_bakasu_manager_sf.sh" "$PUB_TMP/publish_nomount_module_sf.sh"
   SF_USER="${SF_USER:-serwelia}" \
   SF_PROJECT="${SF_PROJECT:-pixelos-ktm}" \
   SF_KEY="/dev/shm/sf_key" \
   OTA_OUT_DIR="$OUT_DIR/ota_meta" \
-    "$PUB_TMP/publish_ota_sf.sh" "$OTA_ZIP" --with-images --with-bakasu
+    "$PUB_TMP/publish_ota_sf.sh" "$OTA_ZIP" --with-images --with-bakasu --with-nomount
 fi

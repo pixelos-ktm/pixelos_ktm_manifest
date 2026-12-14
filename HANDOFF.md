@@ -138,7 +138,7 @@ bash scripts/aws_spot_launch.sh terminate ap-southeast-3 "<Instance_ID>"
 若尚未上传 SourceForge，可在本机手动运行：
 ```bash
 SF_USER=serwelia SF_PROJECT=pixelos-ktm SF_KEY="$HOME/.ssh/id_ed25519_sf" \
-  bash scripts/publish_ota_sf.sh ~/pixelos-releases/v1/PixelOS_ktm-17.0-*.zip --with-images --with-bakasu
+  bash scripts/publish_ota_sf.sh ~/pixelos-releases/v1/PixelOS_ktm-17.0-*.zip --with-images --with-bakasu --with-nomount
 ```
 
 确认 SourceForge 镜像校验通过（HTTP 200 且 `Content-Length` 匹配）后，将生成的 `ktm.json` 与更新日志推送到 `pixelos-ktm/ota-info`：

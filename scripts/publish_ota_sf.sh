@@ -4,12 +4,12 @@
 #
 # Usage:
 #   SF_USER=serwelia SF_PROJECT=pixelos-ktm SF_KEY=/dev/shm/sf_key \
-#     ./publish_ota_sf.sh /path/to/PixelOS_ktm-17.0-YYYYMMDD-HHMM.zip [--with-images] [--with-bakasu] [--no-wait]
+#     ./publish_ota_sf.sh /path/to/PixelOS_ktm-17.0-YYYYMMDD-HHMM.zip [--with-images] [--with-bakasu] [--with-nomount] [--no-wait]
 
 set -euo pipefail
 
 if [ $# -lt 1 ]; then
-  echo "Usage: $0 <ota_zip_path> [--with-images] [--with-bakasu] [--no-wait]" >&2
+  echo "Usage: $0 <ota_zip_path> [--with-images] [--with-bakasu] [--with-nomount] [--no-wait]" >&2
   exit 1
 fi
 
@@ -18,12 +18,14 @@ shift
 
 WITH_IMAGES=0
 WITH_BAKASU=0
+WITH_NOMOUNT=0
 WAIT_MIRROR=1
 for arg in "$@"; do
   case "$arg" in
-    --with-images) WITH_IMAGES=1 ;;
-    --with-bakasu) WITH_BAKASU=1 ;;
-    --no-wait)     WAIT_MIRROR=0 ;;
+    --with-images)  WITH_IMAGES=1 ;;
+    --with-bakasu)  WITH_BAKASU=1 ;;
+    --with-nomount) WITH_NOMOUNT=1 ;;
+    --no-wait)      WAIT_MIRROR=0 ;;
     *) echo "Unknown option: $arg" >&2; exit 1 ;;
   esac
 done
@@ -100,14 +102,17 @@ EOF
 fi
 
 if [ "$WITH_BAKASU" -eq 1 ]; then
-  echo "=== [Optional] Mirroring matching BakaSU Manager APK (GPL-3.0) to SourceForge ==="
-  if [ -n "${GITHUB_TOKEN:-${GH_TOKEN:-}}" ] || (command -v gh >/dev/null 2>&1 && gh auth token >/dev/null 2>&1); then
-    SF_USER="$SF_USER" SF_PROJECT="$SF_PROJECT" DEVICE="$DEVICE" SF_KEY="$KEY_PATH" \
-      "$SCRIPT_DIR/publish_bakasu_manager_sf.sh" --out-dir "$OUT_DIR/bakasu_manager" || \
-      echo "WARNING: BakaSU manager mirror step failed (non-fatal; OTA zip already uploaded)." >&2
-  else
-    echo "INFO: Skipping BakaSU manager CI download (no GITHUB_TOKEN/GH_TOKEN or gh auth on this host); run publish_bakasu_manager_sf.sh locally if needed."
-  fi
+  echo "=== [Optional] Mirroring matching v2-verified BakaSU Manager APK (GPL-3.0) to SourceForge ==="
+  SF_USER="$SF_USER" SF_PROJECT="$SF_PROJECT" DEVICE="$DEVICE" SF_KEY="$KEY_PATH" \
+    "$SCRIPT_DIR/publish_bakasu_manager_sf.sh" --out-dir "$OUT_DIR/bakasu_manager" || \
+    echo "WARNING: BakaSU manager mirror step failed (non-fatal; OTA zip already uploaded)." >&2
+fi
+
+if [ "$WITH_NOMOUNT" -eq 1 ]; then
+  echo "=== [Optional] Publishing matching same-commit NoMount arm64 metamodule to SourceForge ==="
+  SF_USER="$SF_USER" SF_PROJECT="$SF_PROJECT" DEVICE="$DEVICE" SF_KEY="$KEY_PATH" \
+    "$SCRIPT_DIR/publish_nomount_module_sf.sh" --out-dir "$OUT_DIR/nomount_module" || \
+    echo "WARNING: NoMount metamodule publish step failed (non-fatal; OTA zip already uploaded)." >&2
 fi
 
 if [ "$WAIT_MIRROR" -eq 1 ]; then
