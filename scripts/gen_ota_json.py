@@ -53,12 +53,13 @@ def main() -> None:
     ap.add_argument("--device", default="ktm")
     ap.add_argument("--version", default="17.0")
     ap.add_argument("--sf-project", default="pixelos-ktm")
+    ap.add_argument("--publish-name", default="", help="Override published filename (e.g. *-UNOFFICIAL.zip)")
     ap.add_argument("--download-url", default="", help="Override direct HTTPS download URL")
     ap.add_argument("--out-dir", required=True)
     args = ap.parse_args()
 
     zip_path = os.path.abspath(args.zip_path)
-    filename = os.path.basename(zip_path)
+    filename = args.publish_name or os.path.basename(zip_path)
     size = os.path.getsize(zip_path)
     meta = parse_ota_metadata(zip_path)
 
