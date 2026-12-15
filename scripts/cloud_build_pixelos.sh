@@ -132,18 +132,34 @@ m pixelos -j"$(nproc)" 2>&1 | tee "$WORK_DIR/build_${VARIANT}.log"
 
 OUT_DIR="$WORK_DIR/out/target/product/ktm"
 
-echo "=== Post-build Verification Gate ==="
-echo "--- [Check 1/5] Kernel .config & GKI release banner ---"
+echo "=== Post-build Verification Gate (v2) ==="
+echo "--- [Check 1/8] Kernel .config (ThinLTO/AutoFDO/BBR3/FQ/ADIOS/BORE/BakaSU) & GKI banner ---"
 KCFG="$OUT_DIR/obj/KERNEL_OBJ/.config"
 if [ -f "$KCFG" ]; then
-  grep -E '^(CONFIG_LOCALVERSION|CONFIG_KSU|CONFIG_KSU_SUSFS|CONFIG_BBG|CONFIG_NOMOUNT|CONFIG_NTSYNC|CONFIG_AMNEZIAWG|CONFIG_LSM)=' "$KCFG" || true
+  grep -E '^(CONFIG_LOCALVERSION|CONFIG_KSU|CONFIG_KSU_SUSFS|CONFIG_BBG|CONFIG_NOMOUNT|CONFIG_NTSYNC|CONFIG_AMNEZIAWG|CONFIG_TCP_CONG_BBR3|CONFIG_DEFAULT_BBR3|CONFIG_DEFAULT_TCP_CONG|CONFIG_NET_SCH_DEFAULT|CONFIG_DEFAULT_FQ|CONFIG_DEFAULT_NET_SCH|CONFIG_MQ_IOSCHED_ADIOS|CONFIG_MQ_IOSCHED_DEFAULT_ADIOS|CONFIG_SCHED_BORE|CONFIG_AUTOFDO_CLANG|CONFIG_LTO_CLANG_THIN|CONFIG_TRIM_UNUSED_KSYMS|CONFIG_LSM)=' "$KCFG" || true
+  for kflag in \
+    CONFIG_KSU=y \
+    CONFIG_KSU_SUSFS=y \
+    CONFIG_BBG=y \
+    CONFIG_NOMOUNT=y \
+    CONFIG_DEFAULT_BBR3=y \
+    CONFIG_DEFAULT_FQ=y \
+    CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y \
+    CONFIG_SCHED_BORE=y \
+    CONFIG_AUTOFDO_CLANG=y \
+    CONFIG_LTO_CLANG_THIN=y; do
+    grep -qx "$kflag" "$KCFG" || echo "WARNING: Missing $kflag in kernel .config!" >&2
+  done
+  if grep -qx 'CONFIG_TRIM_UNUSED_KSYMS=y' "$KCFG"; then
+    echo "WARNING: CONFIG_TRIM_UNUSED_KSYMS=y is set (breaks vendor_dlkm KMI)!" >&2
+  fi
 fi
 if [ -f "$OUT_DIR/boot.img" ]; then
   BANNER="$(strings "$OUT_DIR/boot.img" | grep -m1 '^Linux version ' || true)"
   echo "boot.img banner: ${BANNER:-<not found uncompressed>}"
 fi
 
-echo "--- [Check 2/5] Partition fingerprint & release-keys consistency ---"
+echo "--- [Check 2/8] Partition fingerprint & release-keys consistency ---"
 SYS_FP="$(grep -m1 '^ro\.system\.build\.fingerprint=' "$OUT_DIR/system/build.prop" | cut -d= -f2- || true)"
 VND_FP="$(grep -m1 '^ro\.vendor\.build\.fingerprint=' "$OUT_DIR/vendor/build.prop" | cut -d= -f2- || true)"
 SYS_TAGS="$(grep -m1 '^ro\.system\.build\.tags=' "$OUT_DIR/system/build.prop" | cut -d= -f2- || true)"
@@ -154,13 +170,38 @@ if [ -n "$SYS_FP" ] && [ -n "$VND_FP" ] && [ "$SYS_FP" != "$VND_FP" ]; then
   echo "WARNING: system and vendor build fingerprints differ!" >&2
 fi
 
-echo "--- [Check 3/5] Stock ColorOS 16 ufcsd fast-charge daemon ---"
+echo "--- [Check 3/8] Hardware HALs & IMS jar (ufcsd / health-service.oplus / ims-ext-common.jar) ---"
 ls -lh "$OUT_DIR/odm/bin/hw/ufcsd"
-
-echo "--- [Check 4/5] QTI IMS extension jar (calls fix verification) ---"
+ls -lh "$OUT_DIR/vendor/bin/hw/android.hardware.health-service.oplus"
 ls -lh "$OUT_DIR/product/framework/ims-ext-common.jar"
 
-echo "--- [Check 5/5] Private signing key audit (check_keys.py) ---"
+echo "--- [Check 4/8] EROFS dynamic partitions & F2FS atgc/gc_merge fstab ---"
+for img in system.img system_ext.img product.img; do
+  if [ -f "$OUT_DIR/$img" ]; then
+    printf "  %-16s : %s\n" "$img" "$(file -b "$OUT_DIR/$img" 2>/dev/null || echo present)"
+  fi
+done
+grep -E '(/system |/data )' "$OUT_DIR/vendor/etc/fstab.default" || true
+
+echo "--- [Check 5/8] libperfmgr + ADPF, Skia Graphite, init.oplus_memory.rc & Monet RRO ---"
+ls -lh "$OUT_DIR/vendor/bin/hw/android.hardware.power-service.lineage-libperfmgr" \
+       "$OUT_DIR/vendor/etc/powerhint.json" \
+       "$OUT_DIR/system_ext/etc/init/init.oplus_memory.rc"
+find "$OUT_DIR/system_ext" -name '*PixelOSThemingDefaultsOverlayKtm*' -ls || true
+grep -E '^(persist\.vendor\.powerhal\.disable|debug\.renderengine\.(vulkan|graphite)|debug\.hwui\.use_hint_manager|debug\.sf\.enable_adpf_cpu_hint)=' "$OUT_DIR/vendor/build.prop" || true
+
+echo "--- [Check 6/8] mmd ZRAM, LMKD PSI, Dalvik Heap & ART runtime HWCAP props ---"
+grep -E '^(mmd\.zram\.|ro\.lmk\.|dalvik\.vm\.isa\.arm64\.features|dalvik\.vm\.dex2oat-threads)=' "$OUT_DIR/product/etc/build.prop" || true
+grep -E '^(dalvik\.vm\.heap(startsize|growthlimit|size|maxfree)|dalvik\.vm\.isa\.arm64\.variant)=' "$OUT_DIR/vendor/build.prop" || true
+
+echo "--- [Check 7/8] ARMv8.7-A PAC/BTI ELF notes audit ---"
+for bin in "$OUT_DIR/system/bin/linker64" "$OUT_DIR/system/bin/surfaceflinger"; do
+  if [ -f "$bin" ] && command -v readelf >/dev/null 2>&1; then
+    echo "  $(basename "$bin"): $(readelf -n "$bin" 2>/dev/null | grep -m1 'AArch64 feature:' || echo '<no GNU_PROPERTY note>')"
+  fi
+done
+
+echo "--- [Check 8/8] Private signing key audit (check_keys.py) ---"
 if [ -d "$WORK_DIR/vendor/lineage-priv/keys" ] && [ -f "$WORK_DIR/lineage/scripts/lineage-priv-template/check_keys.py" ]; then
   (cd "$WORK_DIR/vendor/lineage-priv/keys" && python3 "$WORK_DIR/lineage/scripts/lineage-priv-template/check_keys.py" "$OUT_DIR") || true
 fi
