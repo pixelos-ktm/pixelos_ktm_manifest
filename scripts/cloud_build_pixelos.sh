@@ -183,10 +183,29 @@ for img in system.img system_ext.img product.img; do
 done
 grep -E '(/system |/data )' "$OUT_DIR/vendor/etc/fstab.default" || true
 
-echo "--- [Check 5/8] libperfmgr + ADPF, Skia Graphite, init.oplus_memory.rc & Monet RRO ---"
-ls -lh "$OUT_DIR/vendor/bin/hw/android.hardware.power-service.lineage-libperfmgr" \
+echo "--- [Check 5/8] libperfmgr + ADPF, DT_NEEDED audit, Skia Graphite, init.oplus_memory.rc & Monet RRO ---"
+POWER_BIN="$OUT_DIR/vendor/bin/hw/android.hardware.power-service.lineage-libperfmgr"
+ls -lh "$POWER_BIN" \
+       "$OUT_DIR/vendor/lib64/libperfmgr.so" \
        "$OUT_DIR/vendor/etc/powerhint.json" \
        "$OUT_DIR/system_ext/etc/init/init.oplus_memory.rc"
+if command -v readelf >/dev/null 2>&1; then
+  MISSING_POWER_LIBS=0
+  for dep in $(readelf -d "$POWER_BIN" 2>/dev/null | awk '/\(NEEDED\)/{gsub(/[\[\]]/,"",$5); print $5}'); do
+    case "$dep" in
+      libc.so|libm.so|libdl.so|liblog.so|libbinder_ndk.so) continue ;;
+    esac
+    if [ ! -e "$OUT_DIR/vendor/lib64/$dep" ] && [ ! -e "$OUT_DIR/system/lib64/$dep" ] && [ ! -e "$OUT_DIR/system_ext/lib64/$dep" ]; then
+      echo "ERROR: Power HAL missing DT_NEEDED library: $dep" >&2
+      MISSING_POWER_LIBS=1
+    fi
+  done
+  if [ "$MISSING_POWER_LIBS" -ne 0 ]; then
+    echo "FATAL: Power HAL has unresolved shared library dependencies!" >&2
+    exit 1
+  fi
+  echo "  Power HAL DT_NEEDED audit: PASS (all shared libs present)"
+fi
 find "$OUT_DIR/system_ext" -name '*PixelOSThemingDefaultsOverlayKtm*' -ls || true
 grep -E '^(persist\.vendor\.powerhal\.disable|debug\.renderengine\.(vulkan|graphite)|debug\.hwui\.use_hint_manager|debug\.sf\.enable_adpf_cpu_hint)=' "$OUT_DIR/vendor/build.prop" || true
 
@@ -194,10 +213,15 @@ echo "--- [Check 6/8] mmd ZRAM, LMKD PSI, Dalvik Heap & ART runtime HWCAP props 
 grep -E '^(mmd\.zram\.|ro\.lmk\.|dalvik\.vm\.isa\.arm64\.features|dalvik\.vm\.dex2oat-threads)=' "$OUT_DIR/product/etc/build.prop" || true
 grep -E '^(dalvik\.vm\.heap(startsize|growthlimit|size|maxfree)|dalvik\.vm\.isa\.arm64\.variant)=' "$OUT_DIR/vendor/build.prop" || true
 
-echo "--- [Check 7/8] ARMv8.7-A PAC/BTI ELF notes audit ---"
+echo "--- [Check 7/8] Non-PAC bionic safety audit (prevent nrmodeswitcher PAC Exception 0x1c) ---"
 for bin in "$OUT_DIR/system/bin/linker64" "$OUT_DIR/system/bin/surfaceflinger"; do
   if [ -f "$bin" ] && command -v readelf >/dev/null 2>&1; then
-    echo "  $(basename "$bin"): $(readelf -n "$bin" 2>/dev/null | grep -m1 'AArch64 feature:' || echo '<no GNU_PROPERTY note>')"
+    NOTE="$(readelf -n "$bin" 2>/dev/null | grep -m1 'AArch64 feature:' || echo '<no GNU_PROPERTY note>')"
+    echo "  $(basename "$bin"): $NOTE"
+    if echo "$NOTE" | grep -qw 'PAC'; then
+      echo "FATAL: $(basename "$bin") has PAC enabled — breaks closed-source OPLUS vendor blobs!" >&2
+      exit 1
+    fi
   fi
 done
 
