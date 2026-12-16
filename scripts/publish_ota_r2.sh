@@ -44,6 +44,7 @@ export AWS_REQUEST_CHECKSUM_CALCULATION=when_required
 export AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
 
 DEVICE="${DEVICE:-ktm}"
+MAX_KEEP_ROMS="${MAX_KEEP_ROMS:-2}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ZIP_DIR="$(cd "$(dirname "$ZIP_PATH")" && pwd)"
 RAW_NAME="$(basename "$ZIP_PATH")"
@@ -100,7 +101,7 @@ if [ "$WITH_IMAGES" -eq 1 ]; then
   fi
 fi
 
-echo "=== [4/4] Verifying public HTTP 200, exact Content-Length & Range 206 ==="
+echo "=== [4/5] Verifying public HTTP 200, exact Content-Length & Range 206 ==="
 HEAD_OUT="$(curl -sI --max-time 15 "$ZIP_URL")"
 HTTP_CODE="$(echo "$HEAD_OUT" | awk 'NR==1{print $2}')"
 REMOTE_LEN="$(echo "$HEAD_OUT" | awk 'tolower($1)=="content-length:"{gsub("\r","",$2); print $2}')"
@@ -109,6 +110,29 @@ REMOTE_LEN="$(echo "$HEAD_OUT" | awk 'tolower($1)=="content-length:"{gsub("\r","
 
 RANGE_CODE="$(curl -sI --max-time 15 -H 'Range: bytes=0-1023' "$ZIP_URL" | awk 'NR==1{print $2}')"
 [ "$RANGE_CODE" = "206" ] || { echo "ERROR: Expected Range HTTP 206, got $RANGE_CODE" >&2; exit 1; }
+
+echo "=== [5/5] Enforcing R2 retention policy (keep latest $MAX_KEEP_ROMS ROM ZIPs, stay <10GB free tier) ==="
+mapfile -t ALL_ROMS < <(
+  aws s3 ls "s3://$R2_BUCKET/$DEVICE/" --endpoint-url "$R2_ENDPOINT" \
+    | awk '{print $4}' \
+    | grep -E '^PixelOS_ktm-.*\.zip$' \
+    | sort -r
+)
+echo "  Found ${#ALL_ROMS[@]} ROM ZIP(s) in s3://$R2_BUCKET/$DEVICE/:"
+for idx in "${!ALL_ROMS[@]}"; do
+  f="${ALL_ROMS[$idx]}"
+  if [ "$idx" -lt "$MAX_KEEP_ROMS" ]; then
+    echo "    KEEP: $f"
+  else
+    echo "    PRUNE: $f (+ .sha256sum)"
+    aws s3 rm "s3://$R2_BUCKET/$DEVICE/$f" --endpoint-url "$R2_ENDPOINT"
+    aws s3 rm "s3://$R2_BUCKET/$DEVICE/${f}.sha256sum" --endpoint-url "$R2_ENDPOINT" 2>/dev/null || true
+  fi
+done
+
+REMAIN_COUNT="$(aws s3 ls "s3://$R2_BUCKET/$DEVICE/" --endpoint-url "$R2_ENDPOINT" | awk '{print $4}' | grep -cE '^PixelOS_ktm-.*\.zip$' || true)"
+[ "$REMAIN_COUNT" -le "$MAX_KEEP_ROMS" ] || { echo "FATAL: R2 ROM count ($REMAIN_COUNT) exceeds limit ($MAX_KEEP_ROMS)!" >&2; exit 1; }
+echo "  R2 retention verified: $REMAIN_COUNT / $MAX_KEEP_ROMS ROM ZIP(s) kept."
 
 echo "SUCCESS: $ZIP_URL verified (HTTP 200, $REMOTE_LEN bytes, Range 206 OK)"
 echo "OTA JSON ready at: $OTA_OUT_DIR/${DEVICE}.json"
