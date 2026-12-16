@@ -77,6 +77,12 @@ aws s3 cp "$ZIP_PATH" "s3://$R2_BUCKET/$DEVICE/$PUB_NAME" \
   --endpoint-url "$R2_ENDPOINT" --content-type "application/zip"
 aws s3 cp "$OTA_OUT_DIR/${PUB_NAME}.sha256sum" "s3://$R2_BUCKET/$DEVICE/${PUB_NAME}.sha256sum" \
   --endpoint-url "$R2_ENDPOINT" --content-type "text/plain"
+aws s3 cp "$OTA_OUT_DIR/${DEVICE}.json" "s3://$R2_BUCKET/$DEVICE/ota.json" \
+  --endpoint-url "$R2_ENDPOINT" --content-type "application/json; charset=utf-8" --cache-control "no-cache"
+if [ -n "${CHANGELOG_PATH:-}" ] && [ -f "$CHANGELOG_PATH" ]; then
+  aws s3 cp "$CHANGELOG_PATH" "s3://$R2_BUCKET/$DEVICE/changelog.md" \
+    --endpoint-url "$R2_ENDPOINT" --content-type "text/markdown; charset=utf-8" --cache-control "no-cache"
+fi
 
 if [ "$WITH_IMAGES" -eq 1 ]; then
   echo "=== [3/4] Uploading 5 fastboot images to R2 ==="
