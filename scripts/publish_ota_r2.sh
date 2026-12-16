@@ -5,7 +5,7 @@
 # Credentials are loaded from R2_ENV_FILE (default: ~/.pixelos-ktm-r2.env):
 #   R2_ENDPOINT="https://<ACCOUNT_ID>.r2.cloudflarestorage.com"
 #   R2_BUCKET="pixelos-ktm"
-#   R2_PUBLIC_URL="https://929652.xyz"
+#   R2_PUBLIC_URL="https://pixelos.929652.xyz"
 #   AWS_ACCESS_KEY_ID="..."
 #   AWS_SECRET_ACCESS_KEY="..."
 #
