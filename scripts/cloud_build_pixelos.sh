@@ -135,25 +135,41 @@ OUT_DIR="$WORK_DIR/out/target/product/ktm"
 echo "=== Post-build Verification Gate (v2) ==="
 echo "--- [Check 1/8] Kernel .config (ThinLTO/AutoFDO/BBR3/FQ/ADIOS/BORE/BakaSU) & GKI banner ---"
 KCFG="$OUT_DIR/obj/KERNEL_OBJ/.config"
-if [ -f "$KCFG" ]; then
-  grep -E '^(CONFIG_LOCALVERSION|CONFIG_KSU|CONFIG_KSU_SUSFS|CONFIG_BBG|CONFIG_NOMOUNT|CONFIG_NTSYNC|CONFIG_AMNEZIAWG|CONFIG_TCP_CONG_BBR3|CONFIG_DEFAULT_BBR3|CONFIG_DEFAULT_TCP_CONG|CONFIG_NET_SCH_DEFAULT|CONFIG_DEFAULT_FQ|CONFIG_DEFAULT_NET_SCH|CONFIG_MQ_IOSCHED_ADIOS|CONFIG_MQ_IOSCHED_DEFAULT_ADIOS|CONFIG_SCHED_BORE|CONFIG_AUTOFDO_CLANG|CONFIG_LTO_CLANG_THIN|CONFIG_TRIM_UNUSED_KSYMS|CONFIG_LSM)=' "$KCFG" || true
-  for kflag in \
-    CONFIG_KSU=y \
-    CONFIG_KSU_SUSFS=y \
-    CONFIG_BBG=y \
-    CONFIG_NOMOUNT=y \
-    CONFIG_DEFAULT_BBR3=y \
-    CONFIG_DEFAULT_FQ=y \
-    CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y \
-    CONFIG_SCHED_BORE=y \
-    CONFIG_AUTOFDO_CLANG=y \
-    CONFIG_LTO_CLANG_THIN=y; do
-    grep -qx "$kflag" "$KCFG" || echo "WARNING: Missing $kflag in kernel .config!" >&2
-  done
-  if grep -qx 'CONFIG_TRIM_UNUSED_KSYMS=y' "$KCFG"; then
-    echo "WARNING: CONFIG_TRIM_UNUSED_KSYMS=y is set (breaks vendor_dlkm KMI)!" >&2
-  fi
+if [ ! -f "$KCFG" ]; then
+  echo "FATAL: Missing kernel .config at $KCFG!" >&2
+  exit 1
 fi
+grep -E '^(CONFIG_LOCALVERSION|CONFIG_KSU|CONFIG_KSU_SUSFS|CONFIG_BBG|CONFIG_NOMOUNT|CONFIG_NTSYNC|CONFIG_AMNEZIAWG|CONFIG_TCP_CONG_BBR3|CONFIG_DEFAULT_BBR3|CONFIG_DEFAULT_TCP_CONG|CONFIG_NET_SCH_DEFAULT|CONFIG_DEFAULT_FQ|CONFIG_DEFAULT_NET_SCH|CONFIG_MQ_IOSCHED_ADIOS|CONFIG_MQ_IOSCHED_DEFAULT_ADIOS|CONFIG_SCHED_BORE|CONFIG_AUTOFDO_CLANG|CONFIG_LTO_CLANG_THIN|CONFIG_TRIM_UNUSED_KSYMS|CONFIG_LSM)=' "$KCFG" || true
+for kflag in \
+  CONFIG_KSU=y \
+  CONFIG_KSU_SUSFS=y \
+  CONFIG_BBG=y \
+  CONFIG_NOMOUNT=y \
+  CONFIG_DEFAULT_BBR3=y \
+  CONFIG_DEFAULT_FQ=y \
+  CONFIG_MQ_IOSCHED_DEFAULT_ADIOS=y \
+  CONFIG_SCHED_BORE=y \
+  CONFIG_AUTOFDO_CLANG=y \
+  CONFIG_LTO_CLANG_THIN=y; do
+  if ! grep -qx "$kflag" "$KCFG"; then
+    echo "FATAL: Missing $kflag in kernel .config!" >&2
+    exit 1
+  fi
+done
+if grep -qx 'CONFIG_TRIM_UNUSED_KSYMS=y' "$KCFG"; then
+  echo "FATAL: CONFIG_TRIM_UNUSED_KSYMS=y is set (breaks vendor_dlkm KMI)!" >&2
+  exit 1
+fi
+AFDO_PROF="$WORK_DIR/kernel/oneplus/sm8750/android/gki/aarch64/afdo/kernel.afdo"
+if [ ! -s "$AFDO_PROF" ]; then
+  echo "FATAL: Missing AutoFDO profile at $AFDO_PROF!" >&2
+  exit 1
+fi
+if [ -f "$WORK_DIR/build_${VARIANT}.log" ] && ! grep -q "CLANG_AUTOFDO_PROFILE=.*kernel\.afdo" "$WORK_DIR/build_${VARIANT}.log" && ! grep -q "fprofile-sample-use=" "$OUT_DIR/obj/KERNEL_OBJ/vmlinux.o.cmd" "$OUT_DIR/obj/KERNEL_OBJ/.vmlinux.o.cmd" "$OUT_DIR/obj/KERNEL_OBJ/init/.main.o.cmd" 2>/dev/null; then
+  echo "FATAL: AutoFDO profile was not passed to Clang/Kbuild!" >&2
+  exit 1
+fi
+echo "  Kernel .config & AutoFDO profile gate: PASS"
 if [ -f "$OUT_DIR/boot.img" ]; then
   BANNER="$(strings "$OUT_DIR/boot.img" | grep -m1 '^Linux version ' || true)"
   echo "boot.img banner: ${BANNER:-<not found uncompressed>}"
