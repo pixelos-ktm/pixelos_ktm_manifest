@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Cloud build bootstrap script for Ubuntu 24.04 LTS (AWS EC2 Spot) — PixelOS 17 (custom_ktm)
+# Cloud build bootstrap script for Ubuntu 24.04 LTS (AWS EC2 Spot) — PixelOS 17 QPR2 (17.2, custom_ktm)
 # Usage:
 #   bash cloud_build_pixelos.sh [user|userdebug] [workspace_dir]
 set -euo pipefail
 
 VARIANT="${1:-user}"
 WORK_DIR="${2:-$HOME/pixelos}"
-KTM_MANIFEST_URL="${KTM_MANIFEST_URL:-https://raw.githubusercontent.com/pixelos-ktm/pixelos_ktm_manifest/seventeen/ktm.xml}"
+KTM_MANIFEST_URL="${KTM_MANIFEST_URL:-https://raw.githubusercontent.com/pixelos-ktm/pixelos_ktm_manifest/seventeen-qpr2/ktm.xml}"
 
 cleanup_secrets() {
   echo "=== [Cleanup] Shredding staged signing/upload keys from RAM & source tree ==="
@@ -65,9 +65,9 @@ git config --global user.name "meanlint"
 git config --global user.email "meanlint@users.noreply.github.com"
 git config --global color.ui false
 
-echo "=== [3/6] Initializing PixelOS 17 manifest (with --git-lfs) ==="
+echo "=== [3/6] Initializing PixelOS 17 QPR2 (17.2) manifest (with --git-lfs) ==="
 cd "$WORK_DIR"
-repo init -u https://github.com/PixelOS-AOSP/android_manifest.git -b seventeen --git-lfs --depth=1
+repo init -u https://github.com/PixelOS-AOSP/android_manifest.git -b seventeen-qpr2 --git-lfs --depth=1
 
 mkdir -p .repo/local_manifests
 curl -fsSL "$KTM_MANIFEST_URL" -o .repo/local_manifests/ktm.xml
@@ -256,7 +256,7 @@ if [ -n "$OTA_ZIP" ] && [ -f "/dev/shm/sf_key" ]; then
   echo "=== [OTA] Detected /dev/shm/sf_key — auto-publishing to SourceForge ==="
   PUB_TMP="$WORK_DIR/.ota_scripts"
   mkdir -p "$PUB_TMP"
-  BASE_URL="https://raw.githubusercontent.com/pixelos-ktm/pixelos_ktm_manifest/seventeen/scripts"
+  BASE_URL="https://raw.githubusercontent.com/pixelos-ktm/pixelos_ktm_manifest/seventeen-qpr2/scripts"
   curl -fsSL "$BASE_URL/gen_ota_json.py" -o "$PUB_TMP/gen_ota_json.py"
   curl -fsSL "$BASE_URL/publish_ota_sf.sh" -o "$PUB_TMP/publish_ota_sf.sh"
   curl -fsSL "$BASE_URL/publish_bakasu_manager_sf.sh" -o "$PUB_TMP/publish_bakasu_manager_sf.sh"

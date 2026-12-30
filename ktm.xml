@@ -1,14 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <manifest>
-  <!-- Remotes (note: remote "lineageos" is already defined in PixelOS-AOSP/android_manifest at lineage-24.0) -->
+  <!-- Remotes: PixelOS seventeen-qpr2 removed remote="lineageos" (moved LineageOS repos to PixelOS-External),
+       so define it explicitly here for LineageOS/android_hardware_oplus and kernel modules/devicetrees.
+       Keep hardware/oplus on LineageOS lineage-24.0 to avoid duplicate genfscon /proc/sys/walt and
+       unrelated COS17/Doze overrides introduced in PixelOS-AOSP/android_hardware_oplus@seventeen-qpr2. -->
+  <remote name="lineageos" fetch="https://github.com" revision="refs/heads/lineage-24.0" />
   <remote name="themuppets" fetch="https://github.com/TheMuppets" revision="refs/heads/lineage-24.0" />
   <remote name="pixelos-ktm" fetch="https://github.com/pixelos-ktm" />
 
   <!-- 1. OnePlus Ace 6 (ktm / SM8750) Hardware HAL & Device Trees -->
-  <!-- Note: Track upstream LineageOS/android_hardware_oplus (lineage-24.0), NOT stale PixelOS-AOSP fork -->
   <project path="hardware/oplus" name="LineageOS/android_hardware_oplus" remote="lineageos" clone-depth="1" />
-  <project path="device/oneplus/ktm" name="device_oneplus_ktm" remote="pixelos-ktm" revision="seventeen" />
-  <project path="device/oneplus/sm8750-common" name="device_oneplus_sm8750-common" remote="pixelos-ktm" revision="seventeen" />
+  <project path="device/oneplus/ktm" name="device_oneplus_ktm" remote="pixelos-ktm" revision="seventeen-qpr2" />
+  <project path="device/oneplus/sm8750-common" name="device_oneplus_sm8750-common" remote="pixelos-ktm" revision="seventeen-qpr2" />
 
   <!-- 2. Proprietary Vendor Blobs (official TheMuppets lineage-24.0) -->
   <project path="vendor/oneplus/ktm" name="proprietary_vendor_oneplus_ktm" remote="themuppets" clone-depth="1" />

@@ -47,11 +47,18 @@ def validate_ota_property_files(prop_files: str, package_size: int) -> None:
                 raise ValueError(f"ota-property-files missing required A/B entry: {required}")
 
 
+def detect_version(filename: str, explicit: str) -> str:
+    if explicit:
+        return explicit
+    m = re.search(r"PixelOS_[^-]+-(\d+\.\d+)-", filename)
+    return m.group(1) if m else "17.2"
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Generate PixelOS 17 Updater JSON & SHA-256")
     ap.add_argument("zip_path", help="Path to built PixelOS_ktm-*.zip")
     ap.add_argument("--device", default="ktm")
-    ap.add_argument("--version", default="17.0")
+    ap.add_argument("--version", default="", help="Override PixelOS version (auto-detected from filename if omitted)")
     ap.add_argument("--sf-project", default="pixelos-ktm")
     ap.add_argument("--publish-name", default="", help="Override published filename (e.g. *-UNOFFICIAL.zip)")
     ap.add_argument("--download-url", default="", help="Override direct HTTPS download URL")
@@ -98,11 +105,12 @@ def main() -> None:
     if ota_property_files:
         file_entry["ota_property_files"] = ota_property_files
 
+    version = detect_version(filename, args.version)
     payload = [
         {
             "datetime": timestamp,
             "files": [file_entry],
-            "version": args.version,
+            "version": version,
         }
     ]
 
@@ -120,6 +128,7 @@ def main() -> None:
     print(f"Wrote {json_path}")
     print(f"Wrote {sha_path}")
     print(f"  filename       = {filename}")
+    print(f"  version        = {version}")
     print(f"  datetime       = {timestamp}")
     print(f"  os_patch_level = {os_patch_level}")
     print(f"  os_sdk_level   = {os_sdk_level}")

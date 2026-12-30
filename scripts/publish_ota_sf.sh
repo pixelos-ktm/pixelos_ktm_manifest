@@ -4,7 +4,7 @@
 #
 # Usage:
 #   SF_USER=serwelia SF_PROJECT=pixelos-ktm SF_KEY=/dev/shm/sf_key \
-#     ./publish_ota_sf.sh /path/to/PixelOS_ktm-17.0-YYYYMMDD-HHMM.zip [--with-images] [--with-bakasu] [--with-nomount] [--no-wait]
+#     ./publish_ota_sf.sh /path/to/PixelOS_ktm-17.2-YYYYMMDD-HHMM.zip [--with-images] [--with-bakasu] [--with-nomount] [--no-wait]
 
 set -euo pipefail
 
@@ -37,7 +37,7 @@ fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEVICE="${DEVICE:-ktm}"
-VERSION="${VERSION:-17.0}"
+VERSION="${VERSION:-}"
 SF_USER="${SF_USER:-serwelia}"
 SF_PROJECT="${SF_PROJECT:-pixelos-ktm}"
 OUT_DIR="${OTA_OUT_DIR:-$(dirname "$ZIP_PATH")/ota_meta}"
