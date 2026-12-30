@@ -36,16 +36,23 @@
 
 ---
 
-## Next Milestone: Monthly ASB / LineageOS 24.0 Rebase Build
-- [ ] Restore `~/.pixelos-ktm-keys/` and credentials on reinstalled btrfs workstation (do NOT regenerate keys)
-- [ ] Trigger `kernel_oneplus_sm8750` `Sync Upstream Kernel & BakaSU Stack` workflow
-- [ ] Rebase `device_oneplus_ktm` & `device_oneplus_sm8750-common` onto latest `LineageOS/lineage-24.0` (preserving `55f180f` AutoFDO fix)
-- [ ] Build next monthly release (first ROM build shipping real AutoFDO in `boot.img`), pass 8/8 gates (incl. Check 1/8 AutoFDO hard gate)
-- [ ] Publish to Cloudflare R2 (`MAX_KEEP_ROMS=2` enforced), update `ota-info`, destroy all AWS resources (`0/0/0/0/0`), verify seamless online A/B OTA
+## Phase 2: Android 17 QPR2 (`17.2` / `seventeen-qpr2`) Bringup & Release (Completed — 2026-12-30)
+- [x] Restored `~/.pixelos-ktm-keys/` (184 permanent keys, `CN=PIXELOS-KTM`) and project workspace on new btrfs Arch Linux workstation (`/home/meanlint/文档/pixelos`)
+- [x] Fixed upstream BORE 6.6 inline KABI grep in `meanlint/oneplus-ace6-ktm-bakasu-kernel@a62b2fe`, published standalone release `v6.6.164-full-20261230-1040` (zero KABI CRC drift), and synced `pixelos-ktm/kernel_oneplus_sm8750@ecfd30df40` (BakaSU v1.0.0 `177b0144`, SuSFS `7717325`, NoMount v2.4.1 `cba19ac`, BORE 6.6 / BBRv3 / NTSync fixes)
+- [x] Branched `seventeen-qpr2` across `device_oneplus_sm8750-common` (`d3dc97e`, rebased onto `LineageOS/lineage-24.0@847d661973`), `device_oneplus_ktm` (`85e6c56`), and `pixelos_ktm_manifest` (`2abc8f4`: explicit `lineageos` remote, idempotent QPR2 `TheMuppets` shim for `dpm.api@1.0_vendor` & `libwfdservice` `V6-cpp` / `libaudiofoundation_system`, `SKIP_SYNC=1`, auto-version detection in `gen_ota_json.py`)
+- [x] Built **`PixelOS_ktm-17.2-20261230-1115-UNOFFICIAL.zip`** (`4,175,932,693` B, SHA-256 `ff8b32c154ee9eb8c3671af38ba93f97188682d52a4879a3113cb6d92a29e220`, `CP4A.261205.010`, `2026-12-05` patch) — **first full ROM build shipping real Clang AutoFDO in `boot.img`** — 8/8 hard gates PASS (0 testkeys)
+- [x] Published directly from EC2 to Cloudflare R2 (`2 / 2` ROMs kept), synced BakaSU v1.0.0 + NoMount v2.4.1 + portal (`ota-info@2183898`), destroyed AWS EC2 & 550 GB volume (`0/0/0/0/0` zero residue)
+- [x] Verified **seamless online streaming Virtual A/B OTA (`17.0` → `17.2`)** on Ace 6 — 10/10 live checks PASS, 0 crashes, 0 AVC denials, Android 17 `MemoryLimiter` verified active (`10G/5G` on 16GB, 267 processes watched, `watch-failed=0`)
+
+---
+
+## Next Milestone: LineageOS `lineage-24.2` SM8750 Rebase & Monthly ASB Releases
+- [ ] Rebase `device_oneplus_ktm` & `device_oneplus_sm8750-common` (`seventeen-qpr2`) onto `LineageOS/lineage-24.2` once LineageOS opens SM8750 `lineage-24.2` branches (and drop the temporary `TheMuppets` QPR2 shim once `TheMuppets/lineage-24.2` lands)
+- [ ] Continue monthly ASB / PixelOS `seventeen-qpr2` & upstream kernel/BakaSU sync releases
 
 ---
 
 ## Standard Pre-Rebuild Sync Policy (Mandatory Before Every Release)
-1. **PixelOS 17 upstream**: `repo sync` pulls latest `PixelOS-AOSP` (`seventeen`) cleanly (zero upstream forks).
-2. **LineageOS `lineage-24.0` upstream**: Rebase `pixelos-ktm/{device_oneplus_ktm,device_oneplus_sm8750-common}` onto latest `LineageOS/lineage-24.0`.
+1. **PixelOS 17.2 upstream**: `repo sync` pulls latest `PixelOS-AOSP` (`seventeen-qpr2`) cleanly (zero upstream forks).
+2. **LineageOS upstream**: Rebase `pixelos-ktm/{device_oneplus_ktm,device_oneplus_sm8750-common}` (`seventeen-qpr2`) onto latest `LineageOS/lineage-24.0` (or `lineage-24.2` once available).
 3. **Kernel stack**: Trigger `.github/workflows/sync-upstream-bakasu.yml` in `pixelos-ktm/kernel_oneplus_sm8750` before launching AWS build.

@@ -1,8 +1,9 @@
 # PixelOS 17 (`pixelos-ktm`) 运维交接与全流程操作手册 (`HANDOFF.md`)
 
-> 最后更新：**2026-12-29**  
+> 最后更新：**2026-12-30**  
 > 目标设备：OnePlus Ace 6（`ktm` / `PLQ110` / `OP6113L1`，Qualcomm SM8750 6+2 Oryon）  
-> 目标系统：PixelOS 17（Android 17，`seventeen` 分支）  
+> 目标系统：PixelOS 17.2（Android 17 QPR2，`seventeen-qpr2` 分支，`CP4A.261205.010`）  
+> 本地工作目录：`/home/meanlint/文档/pixelos`  
 > 主下载与 OTA CDN：**Cloudflare R2** — `https://pixelos.929652.xyz/`（备用镜像：SourceForge `pixelos-ktm`）
 
 ---
@@ -13,25 +14,24 @@
 
 | 仓库 | 分支 | 当前基线 / 关键提交 | 职责与核心改动 |
 | :--- | :--- | :--- | :--- |
-| `pixelos-ktm/device_oneplus_sm8750-common` | `seventeen` | `55f180f`（基于 `LineageOS/lineage-24.0`） | `libperfmgr` Power HAL + 5 套 ADPF PID 控帧（含 `persist.vendor.powerhal.disable` 无损让位开关）；Skia Graphite Vulkan 合成器（含预编译管线缓存）；Android 17 原生 Rust `mmd` 三层 ZRAM（75% 内存、`lz4` 主 + 闲时 `zstd` 重压 + 2 GiB 加密回写盘、每日 1 GiB 限写）；mTHP 64KB (`always`) + 16KB (`madvise`)；全动态分区 EROFS（`lz4hc,9` + 块级去重）；`/data` F2FS `atgc,gc_merge`；MGLRU `min_ttl_ms=1000` + `cgroup/system/memory.min=384 MiB`；`oryon` CPU 变体 + `dalvik.vm.isa.arm64.features=runtime` HWCAP（保持 `armv8-2a-dotprod` 兼容闭源 vendor 非 PAC）；12/16GB Dalvik Heap + 核心 UI `speed` AOT；`bbr3` 优先与 Wi-Fi 7 `11BE` 热点；自研 `android.hardware.health-service.oplus`（直读 `battery_soh` 与真实循环次数）；OPLUS 快充节点与 SELinux；原厂人脸解锁（禁用 `ParanoidSense`）；**`55f180f` 显式修复 `TARGET_KERNEL_CLANG_AUTOFDO_PROFILE` 缺少 `android/` 前缀（下一版整包生效）** |
-| `pixelos-ktm/device_oneplus_ktm` | `seventeen` | `cba81d8`（基于 `LineageOS/lineage-24.0`） | `custom_ktm.mk`、全分区 `release-keys` 指纹对齐、单设备 `TARGET_OTA_ASSERT_DEVICE := OP6113L1`、ColorOS 16 原厂 `odm/bin/hw/ufcsd`、Ace 6 Aperture 多摄与 4K60 overlay、`PixelOSUpdaterOverlayKtm`（`net.pixelos.ota`）、`PixelOSThemingDefaultsOverlayKtm`（修复首次开机 Monet 默认 `home_wallpaper` 动态取色） |
-| `pixelos-ktm/kernel_oneplus_sm8750` | `seventeen-bakasu` | `56f73e4da8` | `6.6.164-android15-8-g2d6daf0b0524`（标准 Android 15 GKI KMI 命名，无 `-4k`/`+`/`-dirty`）；Clang ThinLTO + AutoFDO (`android/gki/aarch64/afdo/kernel.afdo`) + link-time MLGO + `-mtune=oryon-1`；BakaSU + SuSFS v2.4.0 + NoMount + Baseband Guard + 隐蔽加固（含 `fs/susfs.c` ADB socket 修复）+ BORE 5.9.6 + ADIOS + BBRv3 + `fq` + NTSync + Droidspaces + AmneziaWG + zstd 1.5.7；通过 GitHub Actions 自动同步上游 |
-| `pixelos-ktm/pixelos_ktm_manifest` | `seventeen` | 本手册所在仓 | 极简 `ktm.xml`（零 QCOM-CAF 覆盖）、`cloud_build_pixelos.sh`（**8 项硬门禁，含 `0bf8bf4` AutoFDO 强制门禁**）、`publish_ota_r2.sh`（**`MAX_KEEP_ROMS=2` 强制保留策略**）、`gen_ota_json.py`、`aws_spot_launch.sh`、`local_verify_device.sh`、`gen_pixelos_keys.sh`、`publish_ota_sf.sh`（备用） |
-| `pixelos-ktm/ota-info` | `main` | — | `ktm.json`、`changelogs/ktm.md`、`web/index.html`（双语自动同步下载门户，部署到 Cloudflare R2 `https://pixelos.929652.xyz/`） |
+| `pixelos-ktm/device_oneplus_sm8750-common` | `seventeen-qpr2` | `d3dc97e`（基于 `LineageOS/lineage-24.0@847d661973`） | `libperfmgr` Power HAL + 5 套 ADPF PID 控帧（含 `persist.vendor.powerhal.disable` 无损让位开关）；Skia Graphite Vulkan 合成器（含预编译管线缓存）；Android 17 原生 Rust `mmd` 三层 ZRAM（75% 内存、`lz4` 主 + 闲时 `zstd` 重压 + 2 GiB 加密回写盘、每日 1 GiB 限写）；mTHP 64KB (`always`) + 16KB (`madvise`)；全动态分区 EROFS（`lz4hc,9` + 块级去重）；`/data` F2FS `atgc,gc_merge`；MGLRU `min_ttl_ms=1000` + `cgroup/system/memory.min=384 MiB`；`oryon` CPU 变体 + `dalvik.vm.isa.arm64.features=runtime` HWCAP（保持 `armv8-2a-dotprod` 兼容闭源 vendor 非 PAC）；12/16GB Dalvik Heap + 核心 UI `speed` AOT；`bbr3` 优先与 Wi-Fi 7 `11BE` 热点；自研 `android.hardware.health-service.oplus`（直读 `battery_soh` 与真实循环次数）；OPLUS 快充节点与 SELinux；原厂人脸解锁（禁用 `ParanoidSense`）；已合入上游 `847d661973` RKP hostname 同步；**显式修复 `TARGET_KERNEL_CLANG_AUTOFDO_PROFILE` 缺少 `android/` 前缀（已在 `17.2` 整包正式生效）** |
+| `pixelos-ktm/device_oneplus_ktm` | `seventeen-qpr2` | `85e6c56`（基于 `LineageOS/lineage-24.0@1d388ce`） | `custom_ktm.mk`（已清理重复 RKP 属性）、全分区 `release-keys` 指纹对齐、单设备 `TARGET_OTA_ASSERT_DEVICE := OP6113L1`、ColorOS 16 原厂 `odm/bin/hw/ufcsd`、Ace 6 Aperture 多摄与 4K60 overlay、`PixelOSUpdaterOverlayKtm`（`net.pixelos.ota`，下载页指向 `pixelos.929652.xyz`）、`PixelOSThemingDefaultsOverlayKtm`（修复首次开机 Monet 默认 `home_wallpaper` 动态取色） |
+| `pixelos-ktm/kernel_oneplus_sm8750` | `seventeen-bakasu` | `ecfd30df40` | `6.6.164-android15-8-g2d6daf0b0524`（标准 Android 15 GKI KMI 命名，无 `-4k`/`+`/`-dirty`）；Clang ThinLTO + **真 AutoFDO** (`android/gki/aarch64/afdo/kernel.afdo`) + link-time MLGO + `-mtune=oryon-1`；BakaSU v1.0.0 (`177b0144`) + SuSFS (`7717325`) + NoMount v2.4.1 (`cba19ac`) + Baseband Guard + 隐蔽加固 + BORE 6.6（内联 KMI-safe KABI 槽）+ ADIOS + BBRv3 + `fq` + NTSync + Droidspaces (`c071f8a`) + AmneziaWG + zstd 1.5.7；通过 GitHub Actions 自动同步上游（上游构建仓 `meanlint/oneplus-ace6-ktm-bakasu-kernel@a62b2fe`） |
+| `pixelos-ktm/pixelos_ktm_manifest` | `seventeen-qpr2` | 本手册所在仓 | `ktm.xml`（显式补回 `remote="lineageos"` 并保持 `LineageOS/android_hardware_oplus@lineage-24.0`，避开 `PixelOS-AOSP/android_hardware_oplus` 的 `genfscon /proc/sys/walt` 冲突）、`cloud_build_pixelos.sh`（**8 项硬门禁含 AutoFDO 强制门禁 + `SKIP_SYNC=1` 断点续编 + `TheMuppets@lineage-24.0` QPR2 幂等兼容修补**）、`publish_ota_r2.sh`（`MAX_KEEP_ROMS=2`）、`gen_ota_json.py`（自动按包名识别 `17.2`/`17.0` 版本）、`aws_spot_launch.sh`、`local_verify_device.sh`、`gen_pixelos_keys.sh`、`publish_ota_sf.sh`（备用） |
+| `pixelos-ktm/ota-info` | `main` | `2183898` | `ktm.json`（`version: "17.2"`）、`changelogs/ktm.md`、`web/index.html`（双语自动同步下载门户，部署到 Cloudflare R2 `https://pixelos.929652.xyz/`） |
 
 ### 当前线上正式版本
-- **文件名**：`PixelOS_ktm-17.0-20261215-1542-UNOFFICIAL.zip`
-- **大小**：`3,990,007,152` 字节（约 3.72 GiB）
-- **SHA-256**：`26ded5e7637ed4839d6f95538584bddabf17adc376442bfedc1df2e5b480483b`
+- **文件名**：`PixelOS_ktm-17.2-20261230-1115-UNOFFICIAL.zip`（Android 17 QPR2 / `CP4A.261205.010` / 安全补丁 `2026-12-05`）
+- **大小**：`4,175,932,693` 字节（约 3.89 GiB）
+- **SHA-256**：`ff8b32c154ee9eb8c3671af38ba93f97188682d52a4879a3113cb6d92a29e220`
 - **下载门户**：`https://pixelos.929652.xyz/`
 - **配套组件**（按短 commit SHA 标识）：
-  - BakaSU Manager：`BakaSU_v4.2.0-rc3_35308-arm64-v8a-release_ee6f4c6d.apk`
-  - NoMount Metamodule：`NoMount-v2.3.1-dev-d18aecb-860-arm64.zip`
-- **实机验证状态**：10/10 PASS（含语音/5G、快充、SOH 96%/循环数、Skia Graphite、Rust `mmd` 三层 ZRAM、mTHP 64KB、MGLRU、EROFS、F2FS、BBRv3+fq、ADIOS、BORE）。
+  - BakaSU Manager：`BakaSU_v1.0.0_35354-arm64-v8a-release_177b0144.apk`
+  - NoMount Metamodule：`NoMount-v2.4.1-dev-cba19ac-918-arm64.zip`
+- **实机验证状态**：`17.0 → 17.2` **无损在线流式 Virtual A/B OTA 实测一次通过**，10/10 PASS（0 崩溃、0 AVC 拒绝；含首次整包真 AutoFDO 内核、Android 17 `MemoryLimiter` 实机激活 `10G/5G` @ 16GB / `8G/4G` @ 12GB、Skia Graphite、Rust `mmd` 三层 ZRAM、mTHP 64KB、MGLRU、EROFS、F2FS、BBRv3+fq、ADIOS、BORE、SOH 96%/197 循环、音频/相机/IMS/WFD/人脸/指纹）。
+- **R2 留存与 AWS 审计**：R2 桶保留 `2 / 2` 个 ROM（`17.0` `20261215-1542` + `17.2` `20261230-1115`）；AWS `ap-southeast-3` 确认 `0/0/0/0/0` 零残留。
 - **固件防回滚（ARB）提示**：包内附带的 `PLQ110_16.0.10.500(CN01)` 固件中 `xbl_config` 为 **`ARB = 1`**（其余分区为 `0`），已在下载门户以中英双语标注。
-- **XDA 反馈闭环**：
-  - Bug #1（整包内核未传 `CLANG_AUTOFDO_PROFILE`）：已通过 `device_oneplus_sm8750-common@55f180f` + `pixelos_ktm_manifest@0bf8bf4` 根治，将在下一版整包构建生效（用户亦已可先行刷入独立 CI 内核用上 AutoFDO）。
-  - Bug #2（HDR10 / 杜比视界偏暗/偏青）：经本机与官方 Dolby Labs 4K DV Profile 5 / 8.1 参考片实测验证硬件 DV 链路完整正常，反馈者已确认误报并结案，显示/Dolby 栈保持上游原样。
+- **历史 `seventeen`（17.0）分支**：3 个仓库的 `seventeen` 分支保持原样作为归档基线。
 
 ---
 
@@ -150,9 +150,10 @@ scp -i "$EC2_KEY" -r "$HOME/.pixelos-ktm-keys/"* "ubuntu@$EC2_IP:/dev/shm/pixelo
 在实例内开 `tmux` 执行：
 ```bash
 tmux new -s pixelos
-curl -fsSL https://raw.githubusercontent.com/pixelos-ktm/pixelos_ktm_manifest/seventeen/scripts/cloud_build_pixelos.sh \
+curl -fsSL https://raw.githubusercontent.com/pixelos-ktm/pixelos_ktm_manifest/seventeen-qpr2/scripts/cloud_build_pixelos.sh \
   | bash -s -- user
 ```
+（注：如挂卷断点续编且无需重复 `repo sync`，可在脚本前加 `SKIP_SYNC=1`。）
 
 `cloud_build_pixelos.sh` 内置 **8 项出厂强制门禁**：
 1. 内核 `.config` 关键项 + **AutoFDO `kernel.afdo` 与 `-fprofile-sample-use` 硬门禁**（`0bf8bf4`）+ `boot.img` 标准 GKI banner；
@@ -178,8 +179,8 @@ curl -fsSL https://raw.githubusercontent.com/pixelos-ktm/pixelos_ktm_manifest/se
 ```bash
 # 从 ~/.pixelos-ktm-r2.env 读取凭证，并发上传 ROM、可选 5 个 Fastboot 镜像、同域 ota.json 与 changelog.md，
 # 自动校验 HTTP 200 / Content-Length / Range 206，并强制只保留最新 2 个 ROM ZIP
-CHANGELOG_PATH="$HOME/文档/pixelos-ktm/ota-info/changelogs/ktm.md" \
-  bash scripts/publish_ota_r2.sh <PixelOS_ktm-17.0-YYYYMMDD-HHMM-UNOFFICIAL.zip> --with-images
+CHANGELOG_PATH="$HOME/文档/pixelos/ota-info/changelogs/ktm.md" \
+  bash scripts/publish_ota_r2.sh <PixelOS_ktm-17.2-YYYYMMDD-HHMM-UNOFFICIAL.zip> --with-images
 ```
 
 若更新了双语下载门户 `ota-info/web/index.html`，同步上传至桶根目录（设为 `no-cache`）：
@@ -187,17 +188,17 @@ CHANGELOG_PATH="$HOME/文档/pixelos-ktm/ota-info/changelogs/ktm.md" \
 (
   set -a; source "$HOME/.pixelos-ktm-r2.env"; set +a
   export AWS_DEFAULT_REGION=auto
-  aws s3 cp "$HOME/文档/pixelos-ktm/ota-info/web/index.html" "s3://$R2_BUCKET/index.html" \
+  aws s3 cp "$HOME/文档/pixelos/ota-info/web/index.html" "s3://$R2_BUCKET/index.html" \
     --endpoint-url "$R2_ENDPOINT" --content-type "text/html; charset=utf-8" --cache-control "no-cache"
 )
 ```
 
 随后将新的 `ktm.json` 与更新后的 `changelogs/ktm.md` 推送到 `pixelos-ktm/ota-info` `main` 分支：
 ```bash
-cp <ota_meta>/ktm.json "$HOME/文档/pixelos-ktm/ota-info/ktm.json"
-cd "$HOME/文档/pixelos-ktm/ota-info"
+cp <ota_meta>/ktm.json "$HOME/文档/pixelos/ota-info/ktm.json"
+cd "$HOME/文档/pixelos/ota-info"
 git add ktm.json changelogs/ktm.md web/index.html
-git commit -m "ktm: Publish PixelOS 17 build ($(date -u +%Y-%m-%d))"
+git commit -m "ktm: Publish PixelOS 17.2 build ($(date -u +%Y-%m-%d))"
 git push origin main
 ```
 
