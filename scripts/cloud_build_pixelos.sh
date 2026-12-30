@@ -67,14 +67,59 @@ git config --global color.ui false
 
 echo "=== [3/6] Initializing PixelOS 17 QPR2 (17.2) manifest (with --git-lfs) ==="
 cd "$WORK_DIR"
-repo init -u https://github.com/PixelOS-AOSP/android_manifest.git -b seventeen-qpr2 --git-lfs --depth=1
+if [ "${SKIP_SYNC:-0}" != "1" ]; then
+  repo init -u https://github.com/PixelOS-AOSP/android_manifest.git -b seventeen-qpr2 --git-lfs --depth=1
 
-mkdir -p .repo/local_manifests
-curl -fsSL "$KTM_MANIFEST_URL" -o .repo/local_manifests/ktm.xml
+  mkdir -p .repo/local_manifests
+  curl -fsSL "$KTM_MANIFEST_URL" -o .repo/local_manifests/ktm.xml
 
-echo "=== [4/6] Syncing source tree (upstream PixelOS + GitLab Pixel GMS LFS + ktm) ==="
-# Cap concurrency to -j8 with retries to avoid AOSP HTTP 429 & GitLab LFS throttling
-repo sync -c --no-clone-bundle --no-tags --force-sync -j8 --retry-fetches=5
+  echo "=== [4/6] Syncing source tree (upstream PixelOS + GitLab Pixel GMS LFS + ktm) ==="
+  # Cap concurrency to -j8 with retries to avoid AOSP HTTP 429 & GitLab LFS throttling
+  repo sync -c --no-clone-bundle --no-tags --force-sync -j8 --retry-fetches=5
+else
+  echo "=== [4/6] Skipping repo init/sync (SKIP_SYNC=1) ==="
+fi
+
+# Idempotent QPR2 compatibility shims for TheMuppets lineage-24.0 sm8750-common blobs
+# (automatically becomes a no-op once TheMuppets publishes lineage-24.2 blobs):
+#  1) vendor.libdpmframework (soc_specific) must reference com.qualcomm.qti.dpm.api@1.0_vendor
+#  2) libwfdservice (system_ext) must align with QPR2 android.media.audio.common.types-V6-cpp
+#     and split libaudiofoundation_system module
+VENDOR_COMMON_BP="$WORK_DIR/vendor/oneplus/sm8750-common/Android.bp"
+WFD_SO="$WORK_DIR/vendor/oneplus/sm8750-common/proprietary/system_ext/lib64/libwfdservice.so"
+if [ -f "$VENDOR_COMMON_BP" ]; then
+  python3 - "$VENDOR_COMMON_BP" << 'PY'
+import re, sys
+p = sys.argv[1]
+s = open(p).read()
+orig = s
+old_dpm = '                "com.qualcomm.qti.dpm.api@1.0",\n                "vendor.qti.hardware.dpmaidlservice-V1-ndk_vendor",'
+new_dpm = '                "com.qualcomm.qti.dpm.api@1.0_vendor",\n                "vendor.qti.hardware.dpmaidlservice-V1-ndk_vendor",'
+if old_dpm in s:
+    s = s.replace(old_dpm, new_dpm, 1)
+    print("Shim applied: vendor.libdpmframework -> com.qualcomm.qti.dpm.api@1.0_vendor")
+if '"android.media.audio.common.types-V5-cpp"' in s:
+    s = s.replace('"android.media.audio.common.types-V5-cpp"', '"android.media.audio.common.types-V6-cpp"')
+    print("Shim applied: android.media.audio.common.types-V5-cpp -> V6-cpp")
+blocks = re.split(r'(\n(?=[a-z0-9_]+\s*\{))', s)
+out = []
+for chunk in blocks:
+    if 'system_ext_specific: true' in chunk and '"libaudiofoundation"' in chunk:
+        chunk = chunk.replace('"libaudiofoundation"', '"libaudiofoundation_system"')
+        print("Shim applied: system_ext libaudiofoundation -> libaudiofoundation_system")
+    out.append(chunk)
+s = "".join(out)
+if s != orig:
+    open(p, "w").write(s)
+PY
+fi
+if [ -f "$WFD_SO" ] && readelf -d "$WFD_SO" 2>/dev/null | grep -q 'android\.media\.audio\.common\.types-V5-cpp\.so'; then
+  PATCHELF="$(find "$WORK_DIR/prebuilts/extract-tools" -name 'patchelf*' -type f 2>/dev/null | sort -V | tail -n1 || command -v patchelf || true)"
+  if [ -n "$PATCHELF" ]; then
+    "$PATCHELF" --replace-needed android.media.audio.common.types-V5-cpp.so android.media.audio.common.types-V6-cpp.so "$WFD_SO"
+    echo "Shim applied: patchelf libwfdservice.so V5-cpp -> V6-cpp"
+  fi
+fi
 
 echo "=== [5/6] Staging private signing keys (vendor/lineage-priv/keys/) & build env ==="
 if [ -d "/dev/shm/pixelos-keys" ]; then
